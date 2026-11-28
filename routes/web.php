@@ -294,6 +294,9 @@ Route::middleware(['auth'])->group(function () {
         if (!$profile) {
             $profile = (object)[];
         }
+        if (($profile->status_akun ?? null) !== 'Aktif') {
+            unset($profile->ip_public);
+        }
 
         return Inertia::render('Kemitraan/DataSaya', [
             'profile' => $profile,
@@ -371,6 +374,9 @@ Route::middleware(['auth'])->group(function () {
         if (!$profile) {
             $profile = (object)[]; // pass empty object
         }
+        if (($profile->status_akun ?? null) !== 'Aktif') {
+            unset($profile->ip_public);
+        }
         return Inertia::render('Kemitraan/DataSaya', [
             'profile' => $profile,
             'targetUser' => [
@@ -398,7 +404,7 @@ Route::middleware(['auth'])->group(function () {
             $targetUser->save();
 
             // Handle file uploads if any
-            $data = $request->except(['name', 'email', 'file_ktp', 'file_nib', 'file_npwp', 'file_lokasi', 'foto', 'foto_tambahan', '_method']);
+            $data = $request->except(['name', 'email', 'file_ktp', 'file_nib', 'file_npwp', 'file_lokasi', 'foto', 'foto_tambahan', '_method', 'ip_public']);
             
             // Prevent non-admins from changing their status or tipe
             if ($currentUser->role === 'kemitraan') {
@@ -474,6 +480,25 @@ Route::middleware(['auth'])->group(function () {
             throw $e;
         }
     })->name('kemitraan.datasaya.update');
+
+    Route::patch('/kemitraan/booking/{id}/ip-public', function (Request $request, $id) {
+        abort_if(auth()->user()->role === 'kemitraan', 403);
+        $targetUser = \App\Models\User::where('role', 'kemitraan')->findOrFail($id);
+        $profile = DB::table('kemitraan_profiles')->where('user_id', $targetUser->id)->first();
+        abort_unless($profile && $profile->status_akun === 'Aktif', 422, 'IP Public hanya dapat diatur untuk mitra aktif.');
+
+        $data = $request->validate([
+            'ip_public' => ['nullable', 'ip', 'max:45'],
+        ], [
+            'ip_public.ip' => 'Masukkan alamat IPv4 atau IPv6 yang valid.',
+        ]);
+        DB::table('kemitraan_profiles')->where('user_id', $targetUser->id)->update([
+            'ip_public' => $data['ip_public'] ?? null,
+            'updated_at' => now(),
+        ]);
+
+        return redirect()->back()->with('success', 'IP Public berhasil diperbarui.');
+    })->name('kemitraan.booking.ip-public.update');
 
     Route::get('/kemitraan/estimasi-harga', function (Request $request) {
         abort_unless(auth()->user()->role !== 'kemitraan', 403);

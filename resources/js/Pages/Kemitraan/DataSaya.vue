@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { Head, useForm, usePage } from '@inertiajs/vue3';
 import KemitraanLayout from '@/Layouts/KemitraanLayout.vue';
 
@@ -16,6 +16,17 @@ const props = defineProps({
 const editing = ref(false);
 
 const displayUser = computed(() => props.targetUser?.id ? props.targetUser : user.value);
+
+const ipForm = useForm({ ip_public: props.profile.ip_public || '' });
+watch(() => props.profile.ip_public, (value) => {
+    ipForm.ip_public = value || '';
+});
+
+const savePublicIp = () => {
+    ipForm.patch(route('kemitraan.booking.ip-public.update', { id: props.targetUser.id }), {
+        preserveScroll: true,
+    });
+};
 
 const form = useForm({
     _method: 'post',
@@ -375,6 +386,20 @@ const getStatusDate = (stepName) => {
                                 <option value="5 Gbps">5 Gbps</option>
                             </select>
                         </div>
+                    </div>
+                    <div v-if="profile.status_akun === 'Aktif'" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 md:col-span-1">
+                        <div class="flex items-center gap-3 mb-3">
+                            <div class="bg-indigo-50 text-indigo-600 p-2 rounded-xl">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21a9 9 0 100-18 9 9 0 000 18zm0 0c2.5-2.4 3.75-5.4 3.75-9S14.5 5.4 12 3m0 18c-2.5-2.4-3.75-5.4-3.75-9S9.5 5.4 12 3M3 12h18" /></svg>
+                            </div>
+                            <h4 class="font-semibold text-slate-800">IP Public</h4>
+                        </div>
+                        <form v-if="isAdmin && isAdminViewingMitra" @submit.prevent="savePublicIp">
+                            <div class="flex gap-2"><input v-model.trim="ipForm.ip_public" type="text" maxlength="45" placeholder="Masukkan alamat IP" aria-label="Alamat IP Public" class="min-w-0 w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 text-slate-700" /><button :disabled="ipForm.processing" type="submit" class="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">Simpan</button></div>
+                            <p v-if="ipForm.errors.ip_public" class="mt-1 text-xs text-red-600">{{ ipForm.errors.ip_public }}</p>
+                            <p v-else-if="ipForm.recentlySuccessful" class="mt-1 text-xs text-emerald-600">IP Public berhasil disimpan.</p>
+                        </form>
+                        <p v-else class="text-sm font-semibold text-slate-700 break-all">{{ profile.ip_public || 'Belum ditetapkan' }}</p>
                     </div>
                 </div>
 
