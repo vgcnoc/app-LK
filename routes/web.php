@@ -169,6 +169,43 @@ Route::middleware(['auth'])->group(function () {
         return redirect()->route('kemitraan.booking');
     })->name('kemitraan.booking.store');
 
+    Route::patch('/kemitraan/booking/{id}/tanggal-daftar', function (Request $request, $id) {
+        if (auth()->user()->role === 'kemitraan') abort(403);
+
+        $data = $request->validate([
+            'tanggal_daftar' => ['required', 'date_format:Y-m-d'],
+        ]);
+
+        $booking = DB::table('kemitraan_bookings')->where('id', $id)->first();
+        if (!$booking) abort(404);
+
+        // Pertahankan jam pendaftaran lama agar urutan data pada tanggal yang sama tetap konsisten.
+        $oldCreatedAt = \Carbon\Carbon::parse($booking->created_at);
+        $newCreatedAt = \Carbon\Carbon::createFromFormat('Y-m-d', $data['tanggal_daftar'])
+            ->setTime($oldCreatedAt->hour, $oldCreatedAt->minute, $oldCreatedAt->second);
+
+        DB::transaction(function () use ($id, $newCreatedAt) {
+            DB::table('kemitraan_bookings')->where('id', $id)->update([
+                'created_at' => $newCreatedAt,
+                'updated_at' => now(),
+            ]);
+
+            // Jika BAST sudah pernah disimpan, tanggal Booking di dokumen ikut disinkronkan.
+            $bast = DB::table('kemitraan_basts')->where('booking_id', $id)->first();
+            $bastData = $bast ? json_decode($bast->data, true) : null;
+            if (is_array($bastData)) {
+                $bastData['layanan_tanggal_booking'] = $newCreatedAt->format('d M Y');
+
+                DB::table('kemitraan_basts')->where('id', $bast->id)->update([
+                    'data' => json_encode($bastData),
+                    'updated_at' => now(),
+                ]);
+            }
+        });
+
+        return redirect()->back()->with('success', 'Tanggal daftar dan tanggal Booking pada BAST berhasil diperbarui.');
+    })->name('kemitraan.booking.date.update');
+
     Route::post('/kemitraan/booking/{id}/bast', function (Request $request, $id) {
         $booking = DB::table('kemitraan_bookings')->where('id', $id)->first();
         if (!$booking) abort(404);
@@ -188,6 +225,57 @@ Route::middleware(['auth'])->group(function () {
 
         return redirect()->back()->with('message', 'BAST berhasil disimpan.');
     })->name('kemitraan.booking.bast.store');
+
+    Route::get('/kemitraan/booking/{id}/bast/pdf', function ($id) {
+        if (auth()->user()->role === 'kemitraan') abort(403);
+
+        $booking = DB::table('kemitraan_bookings')->where('id', $id)->first();
+        if (!$booking) abort(404);
+
+        $bast = DB::table('kemitraan_basts')->where('booking_id', $id)->first();
+        if (!$bast) {
+            return redirect()->route('kemitraan.booking')
+                ->with('error', 'Simpan Draft BAST terlebih dahulu sebelum mengunduh PDF.');
+        }
+
+        $data = json_decode($bast->data, true);
+        if (!is_array($data)) abort(422, 'Data BAST tidak dapat dibaca.');
+
+        $imageDataUri = function (string $filename): ?string {
+            $path = public_path('images/' . $filename);
+            if (!is_file($path) || !is_readable($path)) return null;
+
+            $mime = mime_content_type($path) ?: 'application/octet-stream';
+            return 'data:' . $mime . ';base64,' . base64_encode(file_get_contents($path));
+        };
+
+        $formatDate = function ($value): string {
+            if (!$value) return '-';
+
+            try {
+                return \Carbon\Carbon::parse($value)->locale('id')->translatedFormat('d F Y');
+            } catch (\Throwable) {
+                return (string) $value;
+            }
+        };
+
+        $filename = trim((string) preg_replace('/[^A-Za-z0-9._-]/', '-', $data['nomor'] ?? ''));
+        $filename = $filename !== '' ? $filename : ('BAST-' . $booking->id);
+
+        return \Barryvdh\DomPDF\Facade\Pdf::loadView('kemitraan.bast-pdf', [
+            'data' => $data,
+            'headerImage' => $imageDataUri('kop-surat-atas.jpg'),
+            'footerImage' => $imageDataUri('kop-surat-bawah.jpg'),
+            'capImage' => $imageDataUri('bast-cap-viruzs.png'),
+            'signatureImage' => $imageDataUri('bast-ttd-direktur.png'),
+            'formatDate' => $formatDate,
+        ])->setPaper('a4', 'portrait')->setOptions([
+            'isHtml5ParserEnabled' => true,
+            'isRemoteEnabled' => false,
+            'isPhpEnabled' => false,
+            'defaultFont' => 'DejaVu Serif',
+        ])->download($filename . '.pdf');
+    })->name('kemitraan.booking.bast.pdf');
 
     Route::delete('/kemitraan/booking/{id}', function ($id) {
         if (auth()->user()->role === 'kemitraan') abort(403);
@@ -387,42 +475,310 @@ Route::middleware(['auth'])->group(function () {
         }
     })->name('kemitraan.datasaya.update');
 
-    Route::get('/kemitraan/invoice', function () {
-        $user = auth()->user();
-        if ($user->role !== 'kemitraan') {
-            $invoices = DB::table('kemitraan_invoices')
-                ->join('users', 'kemitraan_invoices.user_id', '=', 'users.id')
-                ->select('kemitraan_invoices.*', 'users.name as mitra_name')
-                ->orderBy('kemitraan_invoices.id', 'desc')
-                ->get();
-            $mitras = DB::table('users')->where('role', 'kemitraan')->get(['id', 'name']);
-            $payments = DB::table('kemitraan_payments')
-                ->join('kemitraan_invoices', 'kemitraan_payments.invoice_id', '=', 'kemitraan_invoices.id')
-                ->join('users', 'kemitraan_invoices.user_id', '=', 'users.id')
-                ->select('kemitraan_payments.*', 'kemitraan_invoices.nomor_invoice', 'kemitraan_invoices.judul', 'users.name as mitra_name')
-                ->orderBy('kemitraan_payments.tanggal_bayar', 'desc')
-                ->get();
-        } else {
-            $invoices = DB::table('kemitraan_invoices')
-                ->join('users', 'kemitraan_invoices.user_id', '=', 'users.id')
-                ->where('kemitraan_invoices.user_id', $user->id)
-                ->select('kemitraan_invoices.*', 'users.name as mitra_name')
-                ->orderBy('kemitraan_invoices.id', 'desc')
-                ->get();
-            $mitras = [];
-            $payments = DB::table('kemitraan_payments')
-                ->join('kemitraan_invoices', 'kemitraan_payments.invoice_id', '=', 'kemitraan_invoices.id')
-                ->join('users', 'kemitraan_invoices.user_id', '=', 'users.id')
-                ->where('kemitraan_invoices.user_id', $user->id)
-                ->select('kemitraan_payments.*', 'kemitraan_invoices.nomor_invoice', 'kemitraan_invoices.judul', 'users.name as mitra_name')
-                ->orderBy('kemitraan_payments.tanggal_bayar', 'desc')
-                ->get();
+    Route::get('/kemitraan/estimasi-harga', function (Request $request) {
+        abort_unless(auth()->user()->role !== 'kemitraan', 403);
+
+        $search = trim((string) $request->input('search', ''));
+        $latestPrices = DB::table('kemitraan_price_estimates')
+            ->orderByDesc('effective_date')
+            ->orderByDesc('id')
+            ->get()
+            ->unique('user_id')
+            ->keyBy('user_id');
+
+        $mitraQuery = DB::table('users')
+            ->where('role', 'kemitraan')
+            ->select('id', 'name', 'email');
+
+        if ($search !== '') {
+            $mitraQuery->where(function ($query) use ($search) {
+                $query->where('name', 'like', "%{$search}%")
+                    ->orWhere('email', 'like', "%{$search}%");
+            });
         }
-        return Inertia::render('Kemitraan/Invoice', [
-            'invoices' => $invoices,
-            'payments' => $payments,
+
+        $mitras = $mitraQuery->orderBy('name')->get()->map(function ($mitra) use ($latestPrices) {
+            $latest = $latestPrices->get($mitra->id);
+
+            return [
+                'id' => $mitra->id,
+                'name' => $mitra->name,
+                'email' => $mitra->email,
+                'latest_id' => $latest->id ?? null,
+                'monthly_price' => $latest->monthly_price ?? null,
+                'effective_date' => $latest->effective_date ?? null,
+                'last_action' => $latest->action ?? null,
+                'notes' => $latest->notes ?? null,
+            ];
+        });
+
+        $historyQuery = DB::table('kemitraan_price_estimates')
+            ->join('users', 'kemitraan_price_estimates.user_id', '=', 'users.id')
+            ->select('kemitraan_price_estimates.*', 'users.name as mitra_name');
+
+        if ($search !== '') {
+            $historyQuery->where('users.name', 'like', "%{$search}%");
+        }
+
+        return Inertia::render('Kemitraan/EstimasiHarga', [
             'mitras' => $mitras,
-            'isAdmin' => $user->role !== 'kemitraan'
+            'histories' => $historyQuery
+                ->orderByDesc('kemitraan_price_estimates.effective_date')
+                ->orderByDesc('kemitraan_price_estimates.id')
+                ->paginate(12)
+                ->withQueryString(),
+            'filters' => ['search' => $search],
+        ]);
+    })->name('kemitraan.estimasi-harga');
+
+    Route::post('/kemitraan/estimasi-harga', function (Request $request) {
+        abort_unless(auth()->user()->role !== 'kemitraan', 403);
+
+        $data = $request->validate([
+            'user_id' => 'required|exists:users,id',
+            'monthly_price' => 'required|numeric|min:0',
+            'effective_date' => 'required|date',
+            'notes' => 'nullable|string|max:1000',
+        ]);
+
+        $mitraExists = DB::table('users')
+            ->where('id', $data['user_id'])
+            ->where('role', 'kemitraan')
+            ->exists();
+        abort_unless($mitraExists, 422);
+
+        $previous = DB::table('kemitraan_price_estimates')
+            ->where('user_id', $data['user_id'])
+            ->orderByDesc('effective_date')
+            ->orderByDesc('id')
+            ->first();
+
+        $previousPrice = $previous?->monthly_price;
+        $action = 'Penetapan Harga';
+        if ($previousPrice !== null) {
+            $action = (float) $data['monthly_price'] > (float) $previousPrice
+                ? 'Upgrade'
+                : ((float) $data['monthly_price'] < (float) $previousPrice ? 'Downgrade' : 'Penyesuaian Harga');
+        }
+
+        DB::table('kemitraan_price_estimates')->insert([
+            'user_id' => $data['user_id'],
+            'previous_price' => $previousPrice,
+            'monthly_price' => $data['monthly_price'],
+            'action' => $action,
+            'effective_date' => $data['effective_date'],
+            'notes' => $data['notes'] ?? null,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return redirect()->back()->with('success', "Harga bulanan mitra berhasil disimpan sebagai {$action}.");
+    })->name('kemitraan.estimasi-harga.store');
+
+    Route::put('/kemitraan/estimasi-harga/{id}', function (Request $request, $id) {
+        abort_unless(auth()->user()->role !== 'kemitraan', 403);
+
+        $record = DB::table('kemitraan_price_estimates')->where('id', $id)->first();
+        abort_unless($record, 404);
+
+        $latest = DB::table('kemitraan_price_estimates')
+            ->where('user_id', $record->user_id)
+            ->orderByDesc('effective_date')
+            ->orderByDesc('id')
+            ->first();
+        abort_unless($latest && $latest->id === $record->id, 422, 'Hanya harga aktif yang dapat diedit.');
+
+        $data = $request->validate([
+            'monthly_price' => 'required|numeric|min:0',
+            'effective_date' => 'required|date',
+            'notes' => 'nullable|string|max:1000',
+        ]);
+
+        $previous = DB::table('kemitraan_price_estimates')
+            ->where('user_id', $record->user_id)
+            ->where('id', '!=', $record->id)
+            ->orderByDesc('effective_date')
+            ->orderByDesc('id')
+            ->first();
+        $previousPrice = $previous?->monthly_price;
+        $action = 'Penyesuaian Harga';
+        if ($previousPrice !== null) {
+            $action = (float) $data['monthly_price'] > (float) $previousPrice
+                ? 'Upgrade'
+                : ((float) $data['monthly_price'] < (float) $previousPrice ? 'Downgrade' : 'Penyesuaian Harga');
+        }
+
+        DB::table('kemitraan_price_estimates')->where('id', $record->id)->update([
+            'previous_price' => $previousPrice,
+            'monthly_price' => $data['monthly_price'],
+            'effective_date' => $data['effective_date'],
+            'notes' => $data['notes'] ?? null,
+            'action' => $action,
+            'updated_at' => now(),
+        ]);
+
+        return redirect()->back()->with('success', 'Harga bulanan mitra berhasil diperbarui.');
+    })->name('kemitraan.estimasi-harga.update');
+
+    Route::delete('/kemitraan/estimasi-harga/{id}', function ($id) {
+        abort_unless(auth()->user()->role !== 'kemitraan', 403);
+
+        $record = DB::table('kemitraan_price_estimates')->where('id', $id)->first();
+        abort_unless($record, 404);
+
+        $latest = DB::table('kemitraan_price_estimates')
+            ->where('user_id', $record->user_id)
+            ->orderByDesc('effective_date')
+            ->orderByDesc('id')
+            ->first();
+        abort_unless($latest && $latest->id === $record->id, 422, 'Hanya harga aktif yang dapat dihapus.');
+
+        DB::table('kemitraan_price_estimates')->where('id', $record->id)->delete();
+
+        return redirect()->back()->with('success', 'Harga aktif dihapus. Harga sebelumnya akan digunakan bila tersedia.');
+    })->name('kemitraan.estimasi-harga.destroy');
+
+    Route::get('/kemitraan/invoice', function (Request $request) {
+        $user = auth()->user();
+        $isAdmin = $user->role !== 'kemitraan';
+
+        $unpaidMonth = $request->input('unpaid_month');
+        if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string) $unpaidMonth)) {
+            $unpaidMonth = null;
+        }
+
+        $paidMonth = $request->input('paid_month');
+        $paymentMonth = $request->input('payment_month');
+        $reportMonth = $request->input('report_month', now()->format('Y-m'));
+        if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string) $reportMonth)) {
+            $reportMonth = now()->format('Y-m');
+        }
+        $invoiceSearch = trim((string) $request->input('invoice_search', ''));
+        $paymentSearch = trim((string) $request->input('payment_search', ''));
+        $invoiceMitraId = $isAdmin ? $request->input('invoice_mitra_id') : null;
+        $paymentMitraId = $isAdmin ? $request->input('payment_mitra_id') : null;
+
+        $invoiceBaseQuery = DB::table('kemitraan_invoices')
+            ->join('users', 'kemitraan_invoices.user_id', '=', 'users.id')
+            ->select('kemitraan_invoices.*', 'users.name as mitra_name');
+
+        if (!$isAdmin) {
+            $invoiceBaseQuery->where('kemitraan_invoices.user_id', $user->id);
+        }
+
+        $unpaidInvoices = (clone $invoiceBaseQuery)
+            ->where(function ($query) {
+                $query->whereNull('kemitraan_invoices.status')
+                    ->orWhere('kemitraan_invoices.status', '!=', 'Lunas');
+            });
+
+        // Tunggakan dan pembayaran sebagian tetap perlu terlihat. Periode hanya
+        // membatasi daftar bila pengguna secara sadar memilih bulan tertentu.
+        if ($unpaidMonth) {
+            $unpaidInvoices->whereRaw('COALESCE(kemitraan_invoices.tanggal_tagihan, kemitraan_invoices.created_at) >= ?', [$unpaidMonth . '-01'])
+                ->whereRaw('COALESCE(kemitraan_invoices.tanggal_tagihan, kemitraan_invoices.created_at) < ?', [date('Y-m-d', strtotime($unpaidMonth . '-01 +1 month'))]);
+        }
+
+        if ($invoiceMitraId) {
+            $unpaidInvoices->where('kemitraan_invoices.user_id', $invoiceMitraId);
+        }
+        if ($invoiceSearch !== '') {
+            $unpaidInvoices->where(function ($query) use ($invoiceSearch) {
+                $query->where('kemitraan_invoices.nomor_invoice', 'like', "%{$invoiceSearch}%")
+                    ->orWhere('kemitraan_invoices.judul', 'like', "%{$invoiceSearch}%")
+                    ->orWhere('users.name', 'like', "%{$invoiceSearch}%");
+            });
+        }
+
+        $paidInvoices = (clone $invoiceBaseQuery)
+            ->where('kemitraan_invoices.status', 'Lunas');
+
+        if (preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string) $paidMonth)) {
+            $paidInvoices->whereRaw('COALESCE(kemitraan_invoices.tanggal_tagihan, kemitraan_invoices.created_at) >= ?', [$paidMonth . '-01'])
+                ->whereRaw('COALESCE(kemitraan_invoices.tanggal_tagihan, kemitraan_invoices.created_at) < ?', [date('Y-m-d', strtotime($paidMonth . '-01 +1 month'))]);
+        }
+        if ($invoiceMitraId) {
+            $paidInvoices->where('kemitraan_invoices.user_id', $invoiceMitraId);
+        }
+        if ($invoiceSearch !== '') {
+            $paidInvoices->where(function ($query) use ($invoiceSearch) {
+                $query->where('kemitraan_invoices.nomor_invoice', 'like', "%{$invoiceSearch}%")
+                    ->orWhere('kemitraan_invoices.judul', 'like', "%{$invoiceSearch}%")
+                    ->orWhere('users.name', 'like', "%{$invoiceSearch}%");
+            });
+        }
+
+        $payments = DB::table('kemitraan_payments')
+            ->join('kemitraan_invoices', 'kemitraan_payments.invoice_id', '=', 'kemitraan_invoices.id')
+            ->join('users', 'kemitraan_invoices.user_id', '=', 'users.id')
+            ->select('kemitraan_payments.*', 'kemitraan_invoices.nomor_invoice', 'kemitraan_invoices.judul', 'users.name as mitra_name');
+
+        if (!$isAdmin) {
+            $payments->where('kemitraan_invoices.user_id', $user->id);
+        }
+        if (preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string) $paymentMonth)) {
+            $payments->whereBetween('kemitraan_payments.tanggal_bayar', [
+                $paymentMonth . '-01',
+                date('Y-m-t', strtotime($paymentMonth . '-01')),
+            ]);
+        }
+        if ($paymentMitraId) {
+            $payments->where('kemitraan_invoices.user_id', $paymentMitraId);
+        }
+        if ($paymentSearch !== '') {
+            $payments->where(function ($query) use ($paymentSearch) {
+                $query->where('kemitraan_invoices.nomor_invoice', 'like', "%{$paymentSearch}%")
+                    ->orWhere('kemitraan_invoices.judul', 'like', "%{$paymentSearch}%")
+                    ->orWhere('users.name', 'like', "%{$paymentSearch}%");
+            });
+        }
+
+        $reportStart = $reportMonth . '-01';
+        $reportEnd = date('Y-m-d', strtotime($reportStart . ' +1 month'));
+        $reportInvoices = (clone $invoiceBaseQuery)
+            ->whereRaw('COALESCE(kemitraan_invoices.tanggal_tagihan, kemitraan_invoices.created_at) >= ?', [$reportStart])
+            ->whereRaw('COALESCE(kemitraan_invoices.tanggal_tagihan, kemitraan_invoices.created_at) < ?', [$reportEnd]);
+        $reportPayments = DB::table('kemitraan_payments')
+            ->join('kemitraan_invoices', 'kemitraan_payments.invoice_id', '=', 'kemitraan_invoices.id')
+            ->where('kemitraan_payments.tanggal_bayar', '>=', $reportStart)
+            ->where('kemitraan_payments.tanggal_bayar', '<', $reportEnd);
+        if (!$isAdmin) {
+            $reportPayments->where('kemitraan_invoices.user_id', $user->id);
+        }
+        $report = (clone $reportInvoices)->select([])->selectRaw("COUNT(*) as invoice_count, COALESCE(SUM(kemitraan_invoices.nominal), 0) as billed, COALESCE(SUM(COALESCE(kemitraan_invoices.terbayar, 0)), 0) as paid_on_invoices, SUM(CASE WHEN kemitraan_invoices.status = 'Lunas' THEN 1 ELSE 0 END) as paid_count")->first();
+        $report->received = $reportPayments->sum('kemitraan_payments.nominal_bayar');
+        $report->outstanding = (clone $reportInvoices)->select([])->selectRaw('COALESCE(SUM(CASE WHEN kemitraan_invoices.nominal > COALESCE(kemitraan_invoices.terbayar, 0) THEN kemitraan_invoices.nominal - COALESCE(kemitraan_invoices.terbayar, 0) ELSE 0 END), 0) as total')->first()->total;
+
+        return Inertia::render('Kemitraan/Invoice', [
+            'unpaidInvoices' => $unpaidInvoices
+                ->orderBy('kemitraan_invoices.jatuh_tempo')
+                ->orderByDesc('kemitraan_invoices.id')
+                ->paginate(15, ['*'], 'unpaid_page')
+                ->withQueryString(),
+            'paidInvoices' => $paidInvoices
+                ->orderByDesc('kemitraan_invoices.updated_at')
+                ->orderByDesc('kemitraan_invoices.id')
+                ->paginate(15, ['*'], 'paid_page')
+                ->withQueryString(),
+            'payments' => $payments
+                ->orderByDesc('kemitraan_payments.tanggal_bayar')
+                ->orderByDesc('kemitraan_payments.id')
+                ->paginate(15, ['*'], 'payment_page')
+                ->withQueryString(),
+            'mitras' => $isAdmin ? DB::table('users')->where('role', 'kemitraan')->orderBy('name')->get(['id', 'name']) : [],
+            'report' => $report,
+            'filters' => [
+                'unpaid_month' => $unpaidMonth,
+                'paid_month' => preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string) $paidMonth) ? $paidMonth : '',
+                'payment_month' => preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string) $paymentMonth) ? $paymentMonth : '',
+                'report_month' => $reportMonth,
+                'invoice_search' => $invoiceSearch,
+                'payment_search' => $paymentSearch,
+                'invoice_mitra_id' => $invoiceMitraId ? (string) $invoiceMitraId : '',
+                'payment_mitra_id' => $paymentMitraId ? (string) $paymentMitraId : '',
+                'active_tab' => $request->input('active_tab', 'tagihan'),
+            ],
+            'isAdmin' => $isAdmin,
         ]);
     })->name('kemitraan.invoice');
 
@@ -443,6 +799,10 @@ Route::middleware(['auth'])->group(function () {
         ]);
         
         if ($request->id) {
+            $existingInvoice = DB::table('kemitraan_invoices')->where('id', $request->id)->first();
+            $data['is_recurring_template'] = $existingInvoice?->recurring_source_id
+                ? false
+                : ($data['tipe_pembayaran'] === 'Bulanan');
             DB::table('kemitraan_invoices')->where('id', $request->id)->update($data);
         } else {
             // Generate nomor_invoice automatically
@@ -458,6 +818,9 @@ Route::middleware(['auth'])->group(function () {
                 $sequence = $lastSequence + 1;
             }
             $data['nomor_invoice'] = 'INV-' . $datePrefix . '-' . str_pad($sequence, 3, '0', STR_PAD_LEFT);
+            $data['is_recurring_template'] = $data['tipe_pembayaran'] === 'Bulanan';
+            $data['recurring_source_id'] = null;
+            $data['terbayar'] = 0;
             
             $data['created_at'] = now();
             $data['updated_at'] = now();

@@ -182,6 +182,21 @@ const canViewLegalitas = computed(() => isAdmin.value || (userRole.value === 'ke
                         <span>Dashboard</span>
                     </Link>
 
+                    <Link
+                        :href="route('kemitraan.estimasi-harga')"
+                        :class="[
+                            route().current('kemitraan.estimasi-harga*')
+                                ? 'bg-[#432386] text-white font-semibold shadow-md'
+                                : 'text-slate-300 lg:hover:text-white lg:hover:bg-white/5',
+                            'flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-150'
+                        ]"
+                    >
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-2.21 0-4 .9-4 2s1.79 2 4 2 4 .9 4 2-1.79 2-4 2m0-8V6m0 10v2m9-6a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                        <span>Estimasi Harga</span>
+                    </Link>
+
                     <!-- Booking (Admin Only) -->
                     <Link
                         :href="route('kemitraan.booking')"
@@ -196,6 +211,20 @@ const canViewLegalitas = computed(() => isAdmin.value || (userRole.value === 'ke
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
                         </svg>
                         <span>Booking Mitra</span>
+                    </Link>
+
+                    <div class="my-1 px-3">
+                        <div class="border-t border-slate-700/60"></div>
+                    </div>
+
+                    <Link
+                        :href="route('dashboard')"
+                        class="flex items-center gap-3 rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-4 py-2.5 text-sm font-semibold text-indigo-100 transition-all duration-150 hover:bg-indigo-500/20 hover:text-white"
+                    >
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7m-7 7h12" />
+                        </svg>
+                        <span>Kembali ke Dashboard Utama</span>
                     </Link>
                 </template>
 

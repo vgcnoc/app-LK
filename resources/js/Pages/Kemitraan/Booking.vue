@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import KemitraanLayout from '@/Layouts/KemitraanLayout.vue';
 
@@ -26,6 +26,10 @@ const formattedTodayDate = computed(() => {
 const showBastModal = ref(false);
 const selectedBooking = ref(null);
 const draftBastData = ref({});
+const showRegistrationDateModal = ref(false);
+const selectedRegistrationBooking = ref(null);
+const registrationDate = ref('');
+const isSavingRegistrationDate = ref(false);
 
 const formatIndoDate = (dateStr) => {
     if (!dateStr) return '-';
@@ -145,17 +149,22 @@ const openBastModal = (item) => {
 };
 
 const isSaving = ref(false);
+const isDownloadingPdf = ref(false);
 const saveAndPrintBast = () => {
     isSaving.value = true;
     router.post(route('kemitraan.booking.bast.store', selectedBooking.value.id), {
         data: draftBastData.value
     }, {
+        preserveState: true,
         preserveScroll: true,
-        onSuccess: () => {
+        onSuccess: async () => {
             isSaving.value = false;
-            setTimeout(() => {
+            // Pastikan modal dan nilai formulir sudah kembali dirender sebelum dialog
+            // cetak dibuka. Tanpa ini browser kadang mengambil halaman portal kosong.
+            await nextTick();
+            requestAnimationFrame(() => {
                 window.print();
-            }, 300);
+            });
         },
         onError: () => {
             isSaving.value = false;
@@ -164,8 +173,68 @@ const saveAndPrintBast = () => {
     });
 };
 
+const saveAndDownloadBastPdf = () => {
+    if (!selectedBooking.value) return;
+
+    isSaving.value = true;
+    isDownloadingPdf.value = true;
+
+    router.post(route('kemitraan.booking.bast.store', selectedBooking.value.id), {
+        data: draftBastData.value,
+    }, {
+        preserveState: true,
+        preserveScroll: true,
+        onSuccess: () => {
+            window.location.assign(route('kemitraan.booking.bast.pdf', selectedBooking.value.id));
+        },
+        onError: () => {
+            alert('Gagal menyimpan BAST untuk diunduh sebagai PDF.');
+        },
+        onFinish: () => {
+            isSaving.value = false;
+            isDownloadingPdf.value = false;
+        },
+    });
+};
+
 const printBast = () => {
     window.print();
+};
+
+const openRegistrationDateModal = (item) => {
+    selectedRegistrationBooking.value = item;
+    registrationDate.value = item.created_at ? item.created_at.slice(0, 10) : '';
+    showRegistrationDateModal.value = true;
+};
+
+const closeRegistrationDateModal = () => {
+    if (isSavingRegistrationDate.value) return;
+
+    showRegistrationDateModal.value = false;
+    selectedRegistrationBooking.value = null;
+    registrationDate.value = '';
+};
+
+const saveRegistrationDate = () => {
+    if (!selectedRegistrationBooking.value || !registrationDate.value) return;
+
+    isSavingRegistrationDate.value = true;
+    router.patch(route('kemitraan.booking.date.update', selectedRegistrationBooking.value.id), {
+        tanggal_daftar: registrationDate.value,
+    }, {
+        preserveScroll: true,
+        onSuccess: () => {
+            showRegistrationDateModal.value = false;
+            selectedRegistrationBooking.value = null;
+            registrationDate.value = '';
+        },
+        onError: () => {
+            alert('Tanggal daftar gagal diperbarui.');
+        },
+        onFinish: () => {
+            isSavingRegistrationDate.value = false;
+        },
+    });
 };
 
 const deleteBooking = (id) => {
@@ -271,6 +340,13 @@ const deleteBooking = (id) => {
                                                 </svg>
                                                 Draft BAST
                                             </button>
+
+                                            <button @click="openRegistrationDateModal(item)" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-violet-50 text-violet-600 hover:bg-violet-100 rounded-lg text-xs font-semibold transition-colors" title="Edit tanggal daftar">
+                                                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 002-2v-4M16.5 3.5a2.121 2.121 0 013 3L12 14l-4 1 1-4 7.5-7.5z" />
+                                                </svg>
+                                                Tgl Daftar
+                                            </button>
                                             
                                             <!-- Tautan untuk melihat detail profil (Data Saya) Mitra ini -->
                                             <Link :href="route('kemitraan.booking.datasaya', { id: item.user_id })" 
@@ -304,6 +380,37 @@ const deleteBooking = (id) => {
             </div>
         </div>
         </KemitraanLayout>
+
+        <div v-if="showRegistrationDateModal" class="fixed inset-0 z-[60] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="registration-date-title">
+            <button type="button" class="absolute inset-0 bg-slate-900/50" aria-label="Tutup dialog edit tanggal" @click="closeRegistrationDateModal"></button>
+            <form @submit.prevent="saveRegistrationDate" class="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+                <div class="flex items-start justify-between gap-4">
+                    <div>
+                        <p class="text-xs font-bold uppercase tracking-[0.16em] text-violet-600">Booking Mitra</p>
+                        <h3 id="registration-date-title" class="mt-1 text-lg font-bold text-slate-800">Edit tanggal daftar</h3>
+                        <p class="mt-1 text-sm text-slate-500">
+                            {{ selectedRegistrationBooking?.nama_pelanggan }}
+                        </p>
+                    </div>
+                    <button type="button" class="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600" aria-label="Tutup" @click="closeRegistrationDateModal">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+
+                <label for="registration-date" class="mt-6 block text-sm font-semibold text-slate-700">Tanggal daftar</label>
+                <input id="registration-date" v-model="registrationDate" type="date" required class="mt-2 block w-full rounded-xl border-slate-300 text-sm text-slate-800 shadow-sm focus:border-violet-500 focus:ring-violet-500">
+                <p class="mt-2 text-xs leading-5 text-slate-500">Tanggal ini digunakan pada daftar Booking Mitra dan sebagai tanggal booking saat Draft BAST baru dibuat.</p>
+
+                <div class="mt-6 flex justify-end gap-3">
+                    <button type="button" class="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50" :disabled="isSavingRegistrationDate" @click="closeRegistrationDateModal">Batal</button>
+                    <button type="submit" class="rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-60" :disabled="isSavingRegistrationDate || !registrationDate">
+                        {{ isSavingRegistrationDate ? 'Menyimpan...' : 'Simpan tanggal' }}
+                    </button>
+                </div>
+            </form>
+        </div>
     </div>
 
     <!-- Modal Draft BAST -->
@@ -317,6 +424,16 @@ const deleteBooking = (id) => {
                 <div class="bg-slate-50 px-6 py-4 border-b border-slate-200 flex justify-between items-center print:hidden">
                     <h3 class="text-lg font-bold text-slate-800">Draft BAST</h3>
                     <div class="flex gap-2">
+                        <button @click="saveAndDownloadBastPdf" :disabled="isSaving || isDownloadingPdf" class="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-semibold transition-colors shadow-sm disabled:opacity-50">
+                            <svg v-if="!isDownloadingPdf" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 6H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V17a2 2 0 01-2 2z" />
+                            </svg>
+                            <svg v-else class="animate-spin h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                            </svg>
+                            {{ isDownloadingPdf ? 'Menyiapkan PDF...' : 'Unduh PDF' }}
+                        </button>
                         <button @click="saveAndPrintBast" :disabled="isSaving" class="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-semibold transition-colors shadow-sm disabled:opacity-50">
                             <svg v-if="!isSaving" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
@@ -336,25 +453,20 @@ const deleteBooking = (id) => {
                 </div>
 
                 <!-- Printable Area -->
-                <div class="bg-white w-full" style="font-family: 'Times New Roman', Times, serif; color: black; line-height: 1.5; font-size: 14px;">
+                <div id="bast-print-area" class="bast-print-document bg-white w-full" style="font-family: 'Times New Roman', Times, serif; color: black; line-height: 1.5; font-size: 14px;">
                     <!-- Watermark for Print -->
                     <div class="hidden print:flex absolute inset-0 z-0 items-center justify-center opacity-[0.05] pointer-events-none select-none overflow-hidden">
                         <div class="text-[120px] font-extrabold uppercase rotate-[-30deg] tracking-widest whitespace-nowrap">VIRUZS</div>
                     </div>
 
                     <div class="relative z-10 w-full bg-white">
-                        <!-- Fixed Footer for Print (Sticks to absolute bottom of every printed page) -->
-                        <div class="hidden print:block fixed bottom-0 left-0 right-0 w-full overflow-hidden z-[100]">
-                            <img src="/images/kop-surat-bawah.jpg" alt="Footer Kop Surat" class="w-full h-auto object-contain block transform scale-[1.08] print:scale-[1.1] origin-bottom">
-                        </div>
-
                         <table class="w-full border-collapse">
                             <!-- Header Kop Surat (Repeats on top of every page) -->
                             <thead class="print:table-header-group">
                                 <tr>
                                     <td class="p-0 border-none">
-                                        <div class="w-full overflow-hidden">
-                                            <img src="/images/kop-surat-atas.jpg" alt="Kop Surat" class="w-full h-auto object-contain block transform scale-[1.08] print:scale-[1.1]">
+                                        <div class="bast-letterhead w-full overflow-hidden">
+                                            <img src="/images/kop-surat-atas.jpg" alt="Kop Surat" class="w-full h-auto object-contain block">
                                         </div>
                                     </td>
                                 </tr>
@@ -365,8 +477,8 @@ const deleteBooking = (id) => {
                                 <tr>
                                     <td class="p-0 border-none">
                                         <!-- Content Area -->
-                                        <div class="px-8 py-4 sm:px-12 sm:py-6 print:px-12 print:py-6 bg-white">
-                            <div class="text-center mb-6 font-bold flex flex-col items-center">
+                                        <div class="bast-page-content px-8 py-4 sm:px-12 sm:py-6 print:px-12 print:py-6 bg-white">
+                            <div class="bast-document-title text-center mb-6 font-bold flex flex-col items-center">
                                 <p class="text-lg">BERITA ACARA SERAH TERIMA</p>
                                 <input type="text" v-model="draftBastData.nomor" class="text-sm font-bold border-0 bg-transparent p-0 focus:ring-0 text-center w-full max-w-xs">
                             </div>
@@ -378,7 +490,7 @@ const deleteBooking = (id) => {
                         <p class="mb-2">Kami yang bertandatangan di bawah ini :</p>
 
                         <!-- Pihak 1 -->
-                        <table class="w-full mb-4 border-collapse border border-slate-800 text-sm">
+                            <table class="bast-detail-table w-full mb-4 border-collapse border border-slate-800 text-sm">
                             <tbody>
                                 <tr>
                                     <td class="border border-slate-800 px-3 py-2 w-1/4 bg-slate-50 print:bg-transparent font-semibold">Nama</td>
@@ -409,7 +521,7 @@ const deleteBooking = (id) => {
                         <p class="mb-6 font-bold text-slate-800 print:text-black">Selanjutnya disebut Penyedia Jasa Internet</p>
 
                         <!-- Pihak 2 -->
-                        <table class="w-full mb-4 border-collapse border border-slate-800 text-sm">
+                            <table class="bast-detail-table w-full mb-4 border-collapse border border-slate-800 text-sm">
                             <tbody>
                                 <tr>
                                     <td class="border border-slate-800 px-3 py-2 w-1/4 bg-slate-50 print:bg-transparent font-semibold">Nama</td>
@@ -444,7 +556,7 @@ const deleteBooking = (id) => {
                         <p class="mb-2">Menyatakan bahwa sebagai berikut :</p>
 
                         <!-- Detail Layanan -->
-                        <table class="w-full mb-8 border-collapse border border-slate-800 text-sm">
+                            <table class="bast-detail-table w-full mb-8 border-collapse border border-slate-800 text-sm">
                             <tbody>
                                 <tr>
                                     <td class="border border-slate-800 px-3 py-2 w-1/3 bg-slate-50 print:bg-transparent font-semibold">Atas Nama Perusahaan</td>
@@ -520,9 +632,13 @@ const deleteBooking = (id) => {
                         </p>
 
                         <!-- Signatures -->
-                        <div class="flex justify-between w-full mb-8 text-center text-sm">
+                        <div class="bast-signature-section flex justify-between w-full mb-8 text-center text-sm">
                             <div class="w-1/2">
-                                <p class="mb-24">Hormat Kami,</p>
+                                <p class="mb-1">Hormat Kami,</p>
+                                <div class="bast-pt-signature-area" aria-label="Tanda tangan dan cap PT Viruzs Global Connection">
+                                    <img src="/images/bast-cap-viruzs.png" alt="" class="bast-company-stamp">
+                                    <img src="/images/bast-ttd-direktur.png" alt="Tanda tangan Direktur" class="bast-director-signature">
+                                </div>
                                 <p class="underline font-bold"><input type="text" v-model="draftBastData.pihak1_nama" class="border-0 bg-transparent text-center p-0 focus:ring-0 font-bold w-full"></p>
                                 <p><input type="text" v-model="draftBastData.pihak1_jabatan" class="border-0 bg-transparent text-center p-0 focus:ring-0 w-full"></p>
                                 <p><input type="text" v-model="draftBastData.pihak1_perusahaan" class="border-0 bg-transparent text-center p-0 focus:ring-0 w-full"></p>
@@ -547,8 +663,8 @@ const deleteBooking = (id) => {
                             <tfoot class="print:table-footer-group">
                                 <tr>
                                     <td class="p-0 border-none">
-                                        <div class="w-full mt-2 overflow-hidden print:invisible">
-                                            <img src="/images/kop-surat-bawah.jpg" alt="Footer Kop Surat" class="w-full h-auto object-contain block transform scale-[1.08] print:scale-[1.1] origin-bottom">
+                                        <div class="bast-letterhead-footer w-full mt-2 overflow-hidden">
+                                            <img src="/images/kop-surat-bawah.jpg" alt="Footer Kop Surat" class="w-full h-auto object-contain block">
                                         </div>
                                     </td>
                                 </tr>
@@ -560,3 +676,132 @@ const deleteBooking = (id) => {
         </div>
     </div>
 </template>
+
+<style>
+.bast-pt-signature-area {
+    position: relative;
+    width: 210px;
+    height: 104px;
+    margin: 0 auto 4px;
+}
+
+.bast-company-stamp {
+    position: absolute;
+    z-index: 0;
+    top: 10px;
+    left: 24%;
+    width: 166px;
+    max-width: none;
+    transform: translateX(-50%) rotate(-10deg);
+    opacity: .48;
+    filter: saturate(1.2) contrast(1.08);
+}
+
+.bast-director-signature {
+    position: absolute;
+    z-index: 1;
+    bottom: 1px;
+    left: 50%;
+    width: 145px;
+    max-width: none;
+    transform: translateX(-50%);
+}
+
+@media print {
+    @page {
+        size: A4 portrait;
+        margin: 10mm 9mm 13mm;
+    }
+
+    /* Cetak hanya dokumen BAST, bukan shell Portal Kemitraan. */
+    body * {
+        visibility: hidden !important;
+    }
+
+    #bast-print-area,
+    #bast-print-area * {
+        visibility: visible !important;
+    }
+
+    #bast-print-area {
+        position: static !important;
+        width: 100% !important;
+        margin: 0 !important;
+        background: #fff !important;
+        color: #000 !important;
+        font-family: 'Times New Roman', Times, serif !important;
+        font-size: 10.5pt !important;
+        line-height: 1.32 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+
+    #bast-print-area input,
+    #bast-print-area textarea {
+        appearance: none !important;
+        -webkit-appearance: none !important;
+        border: 0 !important;
+        box-shadow: none !important;
+        color: #000 !important;
+        opacity: 1 !important;
+    }
+
+    #bast-print-area .bast-letterhead img,
+    #bast-print-area .bast-letterhead-footer img {
+        width: 100% !important;
+        transform: none !important;
+    }
+
+    #bast-print-area .bast-page-content {
+        padding: 6mm 9mm 9mm !important;
+    }
+
+    #bast-print-area .bast-document-title {
+        margin-bottom: 5mm !important;
+        line-height: 1.15 !important;
+    }
+
+    #bast-print-area .bast-document-title > p {
+        font-size: 13pt !important;
+        letter-spacing: .15px;
+    }
+
+    #bast-print-area .bast-detail-table {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    #bast-print-area td {
+        vertical-align: top;
+    }
+
+    #bast-print-area .bast-signature-section {
+        break-inside: avoid;
+        page-break-inside: avoid;
+        margin-top: 8mm !important;
+        margin-bottom: 4mm !important;
+    }
+
+    #bast-print-area .bast-pt-signature-area {
+        width: 52mm !important;
+        height: 25mm !important;
+        margin-bottom: 1mm !important;
+    }
+
+    #bast-print-area .bast-company-stamp {
+        top: 2.5mm !important;
+        left: 24% !important;
+        width: 46mm !important;
+        opacity: .48 !important;
+    }
+
+    #bast-print-area .bast-director-signature {
+        width: 42mm !important;
+    }
+
+    #bast-print-area .bast-letterhead-footer {
+        display: block !important;
+        margin-top: 0 !important;
+    }
+}
+</style>

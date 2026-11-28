@@ -1,12 +1,15 @@
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { Head, useForm, usePage, router } from '@inertiajs/vue3';
 import KemitraanLayout from '@/Layouts/KemitraanLayout.vue';
 
 const props = defineProps({
-    invoices: { type: Array, default: () => [] },
-    payments: { type: Array, default: () => [] },
+    unpaidInvoices: { type: Object, default: () => ({ data: [] }) },
+    paidInvoices: { type: Object, default: () => ({ data: [] }) },
+    payments: { type: Object, default: () => ({ data: [] }) },
+    report: { type: Object, default: () => ({}) },
     mitras: { type: Array, default: () => [] },
+    filters: { type: Object, default: () => ({}) },
     isAdmin: { type: Boolean, default: false }
 });
 
@@ -76,7 +79,80 @@ const submitForm = () => {
     });
 };
 
-const activeTab = ref('tagihan');
+const activeTab = ref(props.filters.active_tab || 'tagihan');
+const filterValues = ref({
+    unpaid_month: props.filters.unpaid_month || '',
+    paid_month: props.filters.paid_month || '',
+    payment_month: props.filters.payment_month || '',
+    report_month: props.filters.report_month || '',
+    invoice_search: props.filters.invoice_search || '',
+    payment_search: props.filters.payment_search || '',
+    invoice_mitra_id: props.filters.invoice_mitra_id || '',
+    payment_mitra_id: props.filters.payment_mitra_id || '',
+});
+
+watch(() => props.filters, (filters) => {
+    activeTab.value = filters.active_tab || activeTab.value;
+    Object.assign(filterValues.value, {
+        unpaid_month: filters.unpaid_month || '',
+        paid_month: filters.paid_month || '',
+        payment_month: filters.payment_month || '',
+        report_month: filters.report_month || '',
+        invoice_search: filters.invoice_search || '',
+        payment_search: filters.payment_search || '',
+        invoice_mitra_id: filters.invoice_mitra_id || '',
+        payment_mitra_id: filters.payment_mitra_id || '',
+    });
+}, { deep: true });
+
+const visibleInvoices = computed(() => activeTab.value === 'lunas'
+    ? props.paidInvoices.data
+    : props.unpaidInvoices.data);
+const visibleInvoicePager = computed(() => activeTab.value === 'lunas'
+    ? props.paidInvoices
+    : props.unpaidInvoices);
+
+const applyFilters = () => {
+    router.get(route('kemitraan.invoice'), {
+        ...filterValues.value,
+        active_tab: activeTab.value,
+    }, {
+        preserveState: true,
+        preserveScroll: true,
+        replace: true,
+    });
+};
+
+const changeMonth = (field, offset) => {
+    const today = new Date();
+    const current = filterValues.value[field] || `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+    const [year, month] = current.split('-').map(Number);
+    const date = new Date(year, month - 1 + offset, 1);
+    filterValues.value[field] = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+    applyFilters();
+};
+
+const resetFilters = (type) => {
+    if (type === 'invoice') {
+        filterValues.value.unpaid_month = '';
+        filterValues.value.paid_month = '';
+        filterValues.value.invoice_search = '';
+        filterValues.value.invoice_mitra_id = '';
+    } else {
+        filterValues.value.payment_month = '';
+        filterValues.value.payment_search = '';
+        filterValues.value.payment_mitra_id = '';
+    }
+    applyFilters();
+};
+
+const visitPage = (url) => {
+    if (!url) return;
+    router.get(url, { active_tab: activeTab.value }, {
+        preserveState: true,
+        preserveScroll: true,
+    });
+};
 const showPaymentModal = ref(false);
 const currentInvoiceForPayment = ref(null);
 
@@ -197,17 +273,97 @@ const deleteInvoice = (id) => {
             <div class="max-w-full mx-auto space-y-6">
 
                 <!-- Tabs -->
-                <div class="flex space-x-1 bg-slate-200/50 p-1 rounded-xl w-fit">
+                <div class="flex flex-wrap gap-1 bg-slate-200/50 p-1 rounded-xl w-fit">
                     <button @click="activeTab = 'tagihan'" :class="[activeTab === 'tagihan' ? 'bg-white shadow-sm text-indigo-700 font-semibold' : 'text-slate-600 hover:text-slate-900 font-medium', 'px-4 py-2 rounded-lg text-sm transition-all']">
                         Daftar Tagihan
+                    </button>
+                    <button @click="activeTab = 'lunas'" :class="[activeTab === 'lunas' ? 'bg-white shadow-sm text-emerald-700 font-semibold' : 'text-slate-600 hover:text-slate-900 font-medium', 'px-4 py-2 rounded-lg text-sm transition-all']">
+                        Invoice Lunas
                     </button>
                     <button @click="activeTab = 'riwayat'" :class="[activeTab === 'riwayat' ? 'bg-white shadow-sm text-indigo-700 font-semibold' : 'text-slate-600 hover:text-slate-900 font-medium', 'px-4 py-2 rounded-lg text-sm transition-all']">
                         Riwayat Pembayaran
                     </button>
+                    <button @click="activeTab = 'rekap'" :class="[activeTab === 'rekap' ? 'bg-white shadow-sm text-indigo-700 font-semibold' : 'text-slate-600 hover:text-slate-900 font-medium', 'px-4 py-2 rounded-lg text-sm transition-all']">
+                        Rekap Laporan
+                    </button>
+                </div>
+
+                <div v-if="activeTab !== 'rekap'" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+                    <div v-if="activeTab === 'tagihan' || activeTab === 'lunas'" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+                        <label class="block">
+                            <span class="text-xs font-semibold text-slate-600">Cari invoice atau mitra</span>
+                            <input v-model="filterValues.invoice_search" @keyup.enter="applyFilters" type="search" placeholder="Nomor, judul, atau nama mitra" class="mt-1.5 w-full rounded-xl border-slate-300 text-sm focus:border-indigo-500 focus:ring-indigo-500" />
+                        </label>
+                        <label class="block">
+                            <span class="text-xs font-semibold text-slate-600">Periode invoice</span>
+                            <div class="mt-1.5 flex items-center gap-1">
+                                <button type="button" @click="changeMonth(activeTab === 'tagihan' ? 'unpaid_month' : 'paid_month', -1)" aria-label="Bulan sebelumnya" class="rounded-lg border border-slate-300 px-3 py-2 text-slate-600 hover:bg-slate-50">‹</button>
+                                <input v-if="activeTab === 'tagihan'" v-model="filterValues.unpaid_month" type="month" class="min-w-0 w-full rounded-xl border-slate-300 text-sm focus:border-indigo-500 focus:ring-indigo-500" />
+                                <input v-else v-model="filterValues.paid_month" type="month" class="min-w-0 w-full rounded-xl border-slate-300 text-sm focus:border-indigo-500 focus:ring-indigo-500" />
+                                <button type="button" @click="changeMonth(activeTab === 'tagihan' ? 'unpaid_month' : 'paid_month', 1)" aria-label="Bulan berikutnya" class="rounded-lg border border-slate-300 px-3 py-2 text-slate-600 hover:bg-slate-50">›</button>
+                            </div>
+                        </label>
+                        <label v-if="isAdmin" class="block">
+                            <span class="text-xs font-semibold text-slate-600">Nama mitra</span>
+                            <select v-model="filterValues.invoice_mitra_id" class="mt-1.5 w-full rounded-xl border-slate-300 text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                                <option value="">Semua mitra</option>
+                                <option v-for="mitra in mitras" :key="mitra.id" :value="String(mitra.id)">{{ mitra.name }}</option>
+                            </select>
+                        </label>
+                        <div class="flex items-end gap-2">
+                            <button @click="applyFilters" class="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 transition-colors">Terapkan</button>
+                            <button @click="resetFilters('invoice')" class="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-colors">Reset</button>
+                        </div>
+                    </div>
+
+                    <div v-else class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+                        <label class="block">
+                            <span class="text-xs font-semibold text-slate-600">Cari pembayaran</span>
+                            <input v-model="filterValues.payment_search" @keyup.enter="applyFilters" type="search" placeholder="Nomor invoice, judul, atau mitra" class="mt-1.5 w-full rounded-xl border-slate-300 text-sm focus:border-indigo-500 focus:ring-indigo-500" />
+                        </label>
+                        <label class="block">
+                            <span class="text-xs font-semibold text-slate-600">Bulan pembayaran</span>
+                            <input v-model="filterValues.payment_month" type="month" class="mt-1.5 w-full rounded-xl border-slate-300 text-sm focus:border-indigo-500 focus:ring-indigo-500" />
+                        </label>
+                        <label v-if="isAdmin" class="block">
+                            <span class="text-xs font-semibold text-slate-600">Nama mitra</span>
+                            <select v-model="filterValues.payment_mitra_id" class="mt-1.5 w-full rounded-xl border-slate-300 text-sm focus:border-indigo-500 focus:ring-indigo-500">
+                                <option value="">Semua mitra</option>
+                                <option v-for="mitra in mitras" :key="mitra.id" :value="String(mitra.id)">{{ mitra.name }}</option>
+                            </select>
+                        </label>
+                        <div class="flex items-end gap-2">
+                            <button @click="applyFilters" class="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 transition-colors">Terapkan</button>
+                            <button @click="resetFilters('payment')" class="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-colors">Reset</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div v-if="activeTab === 'rekap'" class="space-y-5">
+                    <div class="flex flex-wrap items-end gap-2 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                        <label class="block"><span class="text-xs font-semibold text-slate-600">Periode laporan</span><input v-model="filterValues.report_month" type="month" class="mt-1.5 block rounded-xl border-slate-300 text-sm focus:border-indigo-500 focus:ring-indigo-500" /></label>
+                        <button @click="changeMonth('report_month', -1)" class="rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-600">‹</button>
+                        <button @click="changeMonth('report_month', 1)" class="rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-600">›</button>
+                        <button @click="applyFilters" class="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">Tampilkan</button>
+                    </div>
+                    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p class="text-xs font-semibold uppercase text-slate-500">Total invoice periode ini</p><p class="mt-2 text-xl font-bold text-slate-800">{{ formatRupiah(report.billed) }}</p><p class="mt-1 text-xs text-slate-500">{{ report.invoice_count || 0 }} invoice · {{ report.paid_count || 0 }} lunas</p></div>
+                        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p class="text-xs font-semibold uppercase text-slate-500">Terbayar untuk invoice periode ini</p><p class="mt-2 text-xl font-bold text-emerald-600">{{ formatRupiah(report.paid_on_invoices) }}</p><p class="mt-1 text-xs text-slate-500">Total pembayaran tercatat sampai saat ini</p></div>
+                        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p class="text-xs font-semibold uppercase text-slate-500">Sisa invoice periode ini</p><p class="mt-2 text-xl font-bold text-rose-600">{{ formatRupiah(report.outstanding) }}</p><p class="mt-1 text-xs text-slate-500">Termasuk invoice yang dibayar sebagian</p></div>
+                        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p class="text-xs font-semibold uppercase text-slate-500">Pembayaran diterima periode ini</p><p class="mt-2 text-xl font-bold text-indigo-600">{{ formatRupiah(report.received) }}</p><p class="mt-1 text-xs text-slate-500">Berdasarkan tanggal bayar, termasuk invoice bulan lain</p></div>
+                    </div>
+                    <p class="text-xs text-slate-500">Periode invoice berdasarkan tanggal tagihan; jika kosong, digunakan tanggal pembuatan invoice.</p>
                 </div>
 
                 <!-- Table -->
-                <div v-if="activeTab === 'tagihan'" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div v-if="activeTab === 'tagihan' || activeTab === 'lunas'" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                    <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3 bg-slate-50/40">
+                        <div>
+                            <p class="text-sm font-bold text-slate-800">{{ activeTab === 'lunas' ? 'Invoice yang sudah lunas' : 'Tagihan berjalan belum lunas' }}</p>
+                            <p class="text-xs text-slate-500 mt-0.5">{{ activeTab === 'lunas' ? 'Arsip invoice yang sudah dibayar penuh.' : 'Hanya invoice belum lunas pada periode bulan yang dipilih.' }}</p>
+                        </div>
+                        <span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">{{ visibleInvoicePager.total || 0 }} invoice</span>
+                    </div>
                     <div class="overflow-x-auto">
                         <table class="w-full text-left text-sm text-slate-600">
                             <thead class="text-xs uppercase text-slate-400 border-b border-slate-100 bg-slate-50/50">
@@ -223,8 +379,8 @@ const deleteInvoice = (id) => {
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-slate-100">
-                                <template v-if="invoices.length > 0">
-                                    <tr v-for="inv in invoices" :key="inv.id" class="hover:bg-slate-50 transition-colors">
+                                <template v-if="visibleInvoices.length > 0">
+                                    <tr v-for="inv in visibleInvoices" :key="inv.id" class="hover:bg-slate-50 transition-colors">
                                         <td class="py-4 px-6 font-mono font-medium text-indigo-600 text-sm">{{ inv.nomor_invoice }}</td>
                                         <td v-if="isAdmin" class="py-4 px-6 font-medium text-slate-800">{{ inv.mitra_name }}</td>
                                         <td class="py-4 px-6 font-medium text-slate-800">
@@ -252,7 +408,7 @@ const deleteInvoice = (id) => {
                                                 Detail
                                             </button>
                                             <template v-if="isAdmin">
-                                                <button @click="openPaymentModal(inv)" v-if="inv.status !== 'Lunas'" class="px-3 py-1.5 text-xs font-medium text-emerald-600 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors">
+                                                <button @click="openPaymentModal(inv)" v-if="activeTab !== 'lunas' && inv.status !== 'Lunas'" class="px-3 py-1.5 text-xs font-medium text-emerald-600 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors">
                                                     Bayar
                                                 </button>
                                                 <button @click="openEditModal(inv)" class="px-3 py-1.5 text-xs font-medium text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition-colors">
@@ -268,12 +424,20 @@ const deleteInvoice = (id) => {
                                 <tr v-else>
                                     <td :colspan="isAdmin ? 8 : 7" class="py-16 text-center">
                                         <div class="flex flex-col items-center gap-3">
-                                            <p class="text-sm text-slate-500">Belum ada tagihan / invoice.</p>
+                                            <p class="text-sm text-slate-500">{{ activeTab === 'lunas' ? 'Belum ada invoice lunas sesuai filter.' : 'Tidak ada tagihan belum lunas pada periode ini.' }}</p>
                                         </div>
                                     </td>
                                 </tr>
                             </tbody>
                         </table>
+                    </div>
+                    <div v-if="visibleInvoicePager.last_page > 1" class="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-100 px-5 py-4">
+                        <p class="text-xs text-slate-500">Menampilkan {{ visibleInvoicePager.from || 0 }}–{{ visibleInvoicePager.to || 0 }} dari {{ visibleInvoicePager.total || 0 }} invoice</p>
+                        <div class="flex items-center gap-2">
+                            <button @click="visitPage(visibleInvoicePager.prev_page_url)" :disabled="!visibleInvoicePager.prev_page_url" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 disabled:cursor-not-allowed disabled:opacity-40 hover:bg-slate-50">Sebelumnya</button>
+                            <span class="text-xs font-medium text-slate-600">Halaman {{ visibleInvoicePager.current_page }} / {{ visibleInvoicePager.last_page }}</span>
+                            <button @click="visitPage(visibleInvoicePager.next_page_url)" :disabled="!visibleInvoicePager.next_page_url" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 disabled:cursor-not-allowed disabled:opacity-40 hover:bg-slate-50">Berikutnya</button>
+                        </div>
                     </div>
                 </div>
 
@@ -291,8 +455,8 @@ const deleteInvoice = (id) => {
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-slate-100">
-                                <template v-if="payments.length > 0">
-                                    <tr v-for="pay in payments" :key="pay.id" class="hover:bg-slate-50 transition-colors">
+                                <template v-if="payments.data.length > 0">
+                                    <tr v-for="pay in payments.data" :key="pay.id" class="hover:bg-slate-50 transition-colors">
                                         <td class="py-4 px-6 text-slate-800">{{ pay.tanggal_bayar }}</td>
                                         <td class="py-4 px-6 font-mono text-indigo-600 text-sm">
                                             {{ pay.nomor_invoice }}
@@ -311,6 +475,14 @@ const deleteInvoice = (id) => {
                                 </tr>
                             </tbody>
                         </table>
+                    </div>
+                    <div v-if="payments.last_page > 1" class="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-100 px-5 py-4">
+                        <p class="text-xs text-slate-500">Menampilkan {{ payments.from || 0 }}–{{ payments.to || 0 }} dari {{ payments.total || 0 }} pembayaran</p>
+                        <div class="flex items-center gap-2">
+                            <button @click="visitPage(payments.prev_page_url)" :disabled="!payments.prev_page_url" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 disabled:cursor-not-allowed disabled:opacity-40 hover:bg-slate-50">Sebelumnya</button>
+                            <span class="text-xs font-medium text-slate-600">Halaman {{ payments.current_page }} / {{ payments.last_page }}</span>
+                            <button @click="visitPage(payments.next_page_url)" :disabled="!payments.next_page_url" class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 disabled:cursor-not-allowed disabled:opacity-40 hover:bg-slate-50">Berikutnya</button>
+                        </div>
                     </div>
                 </div>
 
@@ -604,8 +776,9 @@ const deleteInvoice = (id) => {
                             <!-- Payment Info -->
                             <div class="w-full sm:w-1/2 p-4 bg-slate-50/50 rounded-xl border border-slate-100">
                                 <p class="text-xs font-bold text-slate-800 uppercase tracking-wider mb-2">Catatan:</p>
-                                <p class="text-sm text-slate-600 font-medium">No rekening PT Viruzs Global Connection</p>
-                                <p class="text-lg font-bold text-indigo-700 mt-1">BRI 4101-01-039481-53-8</p>
+                                <p class="text-sm text-slate-600 font-medium">Pembayaran dapat ditransfer ke rekening berikut:</p>
+                                <p class="text-lg font-bold text-indigo-700 mt-1">BNI 2137685246</p>
+                                <p class="mt-1 text-sm font-semibold text-slate-700">a.n. PT VIRUZS GLOBAL CONNECTION</p>
                             </div>
 
                             <!-- Totals -->
