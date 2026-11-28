@@ -53,5 +53,7 @@ class KemitraanInvoiceReportTest extends TestCase
         $this->assertEquals(60, $props['report']['outstanding']);
         $this->assertEquals(60, $props['report']['received']);
         $this->assertEquals(1, $props['paidInvoices']['total']);
+        $this->assertEquals(['A', 'B'], array_column($props['reportInvoices'], 'nomor_invoice'));
+        $this->assertEquals(40, $props['reportInvoices'][0]['terbayar']);
     }
 }

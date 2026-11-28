@@ -8,6 +8,7 @@ const props = defineProps({
     paidInvoices: { type: Object, default: () => ({ data: [] }) },
     payments: { type: Object, default: () => ({ data: [] }) },
     report: { type: Object, default: () => ({}) },
+    reportInvoices: { type: Array, default: () => [] },
     mitras: { type: Array, default: () => [] },
     filters: { type: Object, default: () => ({}) },
     isAdmin: { type: Boolean, default: false }
@@ -30,6 +31,35 @@ const statusColor = (status) => {
 const formatRupiah = (angka) => {
     if (!angka) return 'Rp 0';
     return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(angka);
+};
+
+const reportPeriod = computed(() => {
+    const [year, month] = (props.filters.report_month || '').split('-').map(Number);
+    return year && month ? new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' }).format(new Date(year, month - 1, 1)) : '-';
+});
+
+const printReport = () => {
+    const content = document.getElementById('printable-report');
+    const printWindow = window.open('', '_blank');
+    if (!printWindow || !content) {
+        alert('Jendela cetak tidak dapat dibuka. Izinkan pop-up untuk aplikasi ini.');
+        return;
+    }
+    printWindow.document.open();
+    printWindow.document.write(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Rekap Invoice Kemitraan</title><style>
+        @page { size: A4 landscape; margin: 12mm; }
+        body { font-family: Arial, sans-serif; color: #172033; font-size: 10px; }
+        h2, h3, p { margin: 0; } .report-title { margin-bottom: 14px; border-bottom: 2px solid #4338ca; padding-bottom: 8px; }
+        .report-title h2 { font-size: 17px; margin-bottom: 4px; } .report-title p, .report-note { color: #475569; }
+        .report-summary { display: flex; gap: 8px; margin-bottom: 15px; } .report-card { flex: 1; border: 1px solid #cbd5e1; border-radius: 4px; padding: 8px; }
+        .report-card p:first-child { font-size: 9px; font-weight: bold; text-transform: uppercase; } .report-card p:nth-child(2) { font-size: 13px; font-weight: bold; margin: 5px 0; }
+        .report-table { width: 100%; border-collapse: collapse; margin-top: 10px; } .report-table th, .report-table td { border: 1px solid #cbd5e1; padding: 6px; text-align: left; vertical-align: top; }
+        .report-table th { background: #f1f5f9; } .report-table .amount { text-align: right; white-space: nowrap; } .report-table tr { break-inside: avoid; }
+        .report-table thead { display: table-header-group; } .report-section-title { font-size: 13px; margin-bottom: 4px; } .report-note { margin-top: 10px; line-height: 1.5; }
+    </style></head><body>${content.outerHTML}</body></html>`);
+    printWindow.document.close();
+    printWindow.focus();
+    printWindow.print();
 };
 
 const showModal = ref(false);
@@ -345,14 +375,30 @@ const deleteInvoice = (id) => {
                         <button @click="changeMonth('report_month', -1)" class="rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-600">‹</button>
                         <button @click="changeMonth('report_month', 1)" class="rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-600">›</button>
                         <button @click="applyFilters" class="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">Tampilkan</button>
+                        <button @click="printReport" class="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-100">Cetak Laporan</button>
                     </div>
-                    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p class="text-xs font-semibold uppercase text-slate-500">Total invoice periode ini</p><p class="mt-2 text-xl font-bold text-slate-800">{{ formatRupiah(report.billed) }}</p><p class="mt-1 text-xs text-slate-500">{{ report.invoice_count || 0 }} invoice · {{ report.paid_count || 0 }} lunas</p></div>
-                        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p class="text-xs font-semibold uppercase text-slate-500">Terbayar untuk invoice periode ini</p><p class="mt-2 text-xl font-bold text-emerald-600">{{ formatRupiah(report.paid_on_invoices) }}</p><p class="mt-1 text-xs text-slate-500">Total pembayaran tercatat sampai saat ini</p></div>
-                        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p class="text-xs font-semibold uppercase text-slate-500">Sisa invoice periode ini</p><p class="mt-2 text-xl font-bold text-rose-600">{{ formatRupiah(report.outstanding) }}</p><p class="mt-1 text-xs text-slate-500">Termasuk invoice yang dibayar sebagian</p></div>
-                        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p class="text-xs font-semibold uppercase text-slate-500">Pembayaran diterima periode ini</p><p class="mt-2 text-xl font-bold text-indigo-600">{{ formatRupiah(report.received) }}</p><p class="mt-1 text-xs text-slate-500">Berdasarkan tanggal bayar, termasuk invoice bulan lain</p></div>
+                    <div id="printable-report">
+                        <div class="report-title mb-4"><h2 class="text-lg font-bold text-slate-800">Rekap Invoice Kemitraan</h2><p class="text-sm text-slate-500">Periode {{ reportPeriod }}</p></div>
+                        <div class="report-summary grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                            <div class="report-card rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p class="text-xs font-semibold uppercase text-slate-500">Total invoice periode ini</p><p class="mt-2 text-xl font-bold text-slate-800">{{ formatRupiah(report.billed) }}</p><p class="mt-1 text-xs text-slate-500">{{ report.invoice_count || 0 }} invoice · {{ report.paid_count || 0 }} lunas</p></div>
+                            <div class="report-card rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p class="text-xs font-semibold uppercase text-slate-500">Terbayar untuk invoice periode ini</p><p class="mt-2 text-xl font-bold text-emerald-600">{{ formatRupiah(report.paid_on_invoices) }}</p><p class="mt-1 text-xs text-slate-500">Total pembayaran tercatat sampai saat ini</p></div>
+                            <div class="report-card rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p class="text-xs font-semibold uppercase text-slate-500">Sisa invoice periode ini</p><p class="mt-2 text-xl font-bold text-rose-600">{{ formatRupiah(report.outstanding) }}</p><p class="mt-1 text-xs text-slate-500">Termasuk invoice yang dibayar sebagian</p></div>
+                            <div class="report-card rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p class="text-xs font-semibold uppercase text-slate-500">Pembayaran diterima periode ini</p><p class="mt-2 text-xl font-bold text-indigo-600">{{ formatRupiah(report.received) }}</p><p class="mt-1 text-xs text-slate-500">Berdasarkan tanggal bayar, termasuk invoice bulan lain</p></div>
+                        </div>
+                        <div class="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                            <h3 class="report-section-title text-sm font-bold text-slate-800">Daftar Invoice Periode {{ reportPeriod }}</h3>
+                            <div class="overflow-x-auto">
+                                <table class="report-table mt-3 w-full text-left text-sm text-slate-600">
+                                    <thead class="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-3 py-3">No. Invoice</th><th v-if="isAdmin" class="px-3 py-3">Mitra</th><th class="px-3 py-3">Judul</th><th class="px-3 py-3">Tgl Tagihan</th><th class="amount px-3 py-3">Nominal</th><th class="amount px-3 py-3">Terbayar</th><th class="amount px-3 py-3">Sisa</th><th class="px-3 py-3">Status</th></tr></thead>
+                                    <tbody class="divide-y divide-slate-100">
+                                        <tr v-for="invoice in reportInvoices" :key="invoice.id"><td class="px-3 py-3 font-medium text-indigo-700">{{ invoice.nomor_invoice }}</td><td v-if="isAdmin" class="px-3 py-3">{{ invoice.mitra_name }}</td><td class="px-3 py-3">{{ invoice.judul || '-' }}</td><td class="px-3 py-3">{{ invoice.tanggal_tagihan || (invoice.created_at || '').slice(0, 10) || '-' }}</td><td class="amount px-3 py-3 text-right">{{ formatRupiah(invoice.nominal) }}</td><td class="amount px-3 py-3 text-right">{{ formatRupiah(invoice.terbayar) }}</td><td class="amount px-3 py-3 text-right">{{ formatRupiah(Math.max(0, Number(invoice.nominal) - Number(invoice.terbayar || 0))) }}</td><td class="px-3 py-3">{{ invoice.status !== 'Lunas' && Number(invoice.terbayar) > 0 ? 'Bayar sebagian' : (invoice.status || 'Belum Bayar') }}</td></tr>
+                                        <tr v-if="!reportInvoices.length"><td :colspan="isAdmin ? 8 : 7" class="px-3 py-8 text-center text-slate-500">Tidak ada invoice pada periode ini.</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <p class="report-note mt-3 text-xs text-slate-500">Periode invoice berdasarkan tanggal tagihan; jika kosong, digunakan tanggal pembuatan invoice. Pembayaran diterima pada periode ini dapat mencakup invoice bulan lain.</p>
                     </div>
-                    <p class="text-xs text-slate-500">Periode invoice berdasarkan tanggal tagihan; jika kosong, digunakan tanggal pembuatan invoice.</p>
                 </div>
 
                 <!-- Table -->

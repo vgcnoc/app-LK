@@ -767,6 +767,11 @@ Route::middleware(['auth'])->group(function () {
                 ->withQueryString(),
             'mitras' => $isAdmin ? DB::table('users')->where('role', 'kemitraan')->orderBy('name')->get(['id', 'name']) : [],
             'report' => $report,
+            'reportInvoices' => (clone $reportInvoices)
+                ->select('kemitraan_invoices.id', 'kemitraan_invoices.nomor_invoice', 'kemitraan_invoices.judul', 'kemitraan_invoices.tanggal_tagihan', 'kemitraan_invoices.created_at', 'kemitraan_invoices.jatuh_tempo', 'kemitraan_invoices.nominal', 'kemitraan_invoices.terbayar', 'kemitraan_invoices.status', 'users.name as mitra_name')
+                ->orderByRaw('COALESCE(kemitraan_invoices.tanggal_tagihan, kemitraan_invoices.created_at) ASC')
+                ->orderBy('kemitraan_invoices.id')
+                ->get(),
             'filters' => [
                 'unpaid_month' => $unpaidMonth,
                 'paid_month' => preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string) $paidMonth) ? $paidMonth : '',
