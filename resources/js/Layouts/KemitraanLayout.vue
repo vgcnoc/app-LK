@@ -217,15 +217,6 @@ const canViewLegalitas = computed(() => isAdmin.value || (userRole.value === 'ke
                         <div class="border-t border-slate-700/60"></div>
                     </div>
 
-                    <Link
-                        :href="route('dashboard')"
-                        class="flex items-center gap-3 rounded-xl border border-indigo-400/30 bg-indigo-500/10 px-4 py-2.5 text-sm font-semibold text-indigo-100 transition-all duration-150 hover:bg-indigo-500/20 hover:text-white"
-                    >
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7m-7 7h12" />
-                        </svg>
-                        <span>Kembali ke Dashboard Utama</span>
-                    </Link>
                 </template>
 
                 <!-- Divider -->
@@ -421,11 +412,11 @@ const canViewLegalitas = computed(() => isAdmin.value || (userRole.value === 'ke
                     <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
                     <span class="text-[10px] font-medium">Dashboard</span>
                 </Link>
-                <Link v-if="can('akses_data_pelanggan')" :href="route('pelanggan.index')" :class="[route().current('pelanggan.index') ? 'text-blue-600' : 'text-slate-500', 'flex flex-col items-center justify-center w-full h-full space-y-1']">
+                <Link :href="isAdmin ? route('kemitraan.booking') : route('kemitraan.datasaya')" :class="[route().current('kemitraan.booking*') || route().current('kemitraan.datasaya*') ? 'text-blue-600' : 'text-slate-500', 'flex flex-col items-center justify-center w-full h-full space-y-1']">
                     <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
-                    <span class="text-[10px] font-medium">Pelanggan</span>
+                    <span class="text-[10px] font-medium">{{ isAdmin ? 'Mitra' : 'Data Saya' }}</span>
                 </Link>
-                <Link v-if="can('akses_billing')" :href="route('billing.index')" :class="[route().current('billing*') ? 'text-blue-600' : 'text-slate-500', 'flex flex-col items-center justify-center w-full h-full space-y-1']">
+                <Link :href="route('kemitraan.invoice')" :class="[route().current('kemitraan.invoice*') ? 'text-blue-600' : 'text-slate-500', 'flex flex-col items-center justify-center w-full h-full space-y-1']">
                     <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                     <span class="text-[10px] font-medium">Tagihan</span>
                 </Link>

@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, watch } from 'vue';
-import { Head, useForm, usePage } from '@inertiajs/vue3';
+import { Head, useForm, usePage, router } from '@inertiajs/vue3';
 import KemitraanLayout from '@/Layouts/KemitraanLayout.vue';
 
 const page = usePage();
@@ -9,6 +9,7 @@ const isAdmin = computed(() => user.value.role !== 'kemitraan');
 
 const props = defineProps({
     profile: { type: Object, default: () => ({}) },
+    devices: { type: Array, default: () => [] },
     targetUser: { type: Object, default: () => ({}) },
     isAdminViewingMitra: { type: Boolean, default: false },
 });
@@ -26,6 +27,27 @@ const savePublicIp = () => {
     ipForm.patch(route('kemitraan.booking.ip-public.update', { id: props.targetUser.id }), {
         preserveScroll: true,
     });
+};
+
+const showDeviceForm = ref(false);
+const editingDevice = ref(null);
+const deviceForm = useForm({ name: '', type: '', brand: '', model: '', serial_number: '', location: '', status: 'Aktif', notes: '' });
+const openDeviceForm = (device = null) => {
+    deviceForm.reset();
+    deviceForm.clearErrors();
+    editingDevice.value = device?.id || null;
+    if (device) {
+        for (const field of ['name', 'type', 'brand', 'model', 'serial_number', 'location', 'status', 'notes']) deviceForm[field] = device[field] || '';
+    }
+    showDeviceForm.value = true;
+};
+const saveDevice = () => {
+    const options = { preserveScroll: true, onSuccess: () => { showDeviceForm.value = false; deviceForm.reset(); } };
+    if (editingDevice.value) deviceForm.put(route('kemitraan.devices.update', { id: props.targetUser.id, device: editingDevice.value }), options);
+    else deviceForm.post(route('kemitraan.devices.store', { id: props.targetUser.id }), options);
+};
+const deleteDevice = (device) => {
+    if (confirm(`Hapus perangkat "${device.name}"?`)) router.delete(route('kemitraan.devices.destroy', { id: props.targetUser.id, device: device.id }), { preserveScroll: true });
 };
 
 const form = useForm({
@@ -394,7 +416,7 @@ const getStatusDate = (stepName) => {
                             </div>
                             <h4 class="font-semibold text-slate-800">IP Public</h4>
                         </div>
-                        <form v-if="isAdmin && isAdminViewingMitra" @submit.prevent="savePublicIp">
+                        <form v-if="user.role === 'admin' && isAdminViewingMitra" @submit.prevent="savePublicIp">
                             <div class="flex gap-2"><input v-model.trim="ipForm.ip_public" type="text" maxlength="45" placeholder="Masukkan alamat IP" aria-label="Alamat IP Public" class="min-w-0 w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 text-slate-700" /><button :disabled="ipForm.processing" type="submit" class="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">Simpan</button></div>
                             <p v-if="ipForm.errors.ip_public" class="mt-1 text-xs text-red-600">{{ ipForm.errors.ip_public }}</p>
                             <p v-else-if="ipForm.recentlySuccessful" class="mt-1 text-xs text-emerald-600">IP Public berhasil disimpan.</p>
@@ -402,6 +424,28 @@ const getStatusDate = (stepName) => {
                         <p v-else class="text-sm font-semibold text-slate-700 break-all">{{ profile.ip_public || 'Belum ditetapkan' }}</p>
                     </div>
                 </div>
+
+                <section v-if="profile.status_akun === 'Aktif' && (user.role === 'kemitraan' || (user.role === 'admin' && isAdminViewingMitra))" class="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden print:hidden">
+                    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5">
+                        <div><h3 class="font-bold text-slate-800">Perangkat Mitra</h3><p class="mt-1 text-xs text-slate-500">Daftar perangkat dan status yang dicatat secara manual.</p></div>
+                        <button v-if="user.role === 'admin' && isAdminViewingMitra" @click="openDeviceForm()" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">+ Tambah Perangkat</button>
+                    </div>
+                    <form v-if="showDeviceForm && user.role === 'admin' && isAdminViewingMitra" @submit.prevent="saveDevice" class="border-b border-slate-100 bg-slate-50 p-5">
+                        <h4 class="mb-3 text-sm font-bold text-slate-800">{{ editingDevice ? 'Edit Perangkat' : 'Tambah Perangkat' }}</h4>
+                        <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
+                            <label class="text-xs font-semibold text-slate-600">Nama perangkat *<input v-model.trim="deviceForm.name" required maxlength="100" class="mt-1 w-full rounded-lg border-slate-300 text-sm" /><span v-if="deviceForm.errors.name" class="text-red-600">{{ deviceForm.errors.name }}</span></label>
+                            <label class="text-xs font-semibold text-slate-600">Jenis perangkat<input v-model.trim="deviceForm.type" maxlength="100" placeholder="Router, switch, OLT, dll." class="mt-1 w-full rounded-lg border-slate-300 text-sm" /><span v-if="deviceForm.errors.type" class="text-red-600">{{ deviceForm.errors.type }}</span></label>
+                            <label class="text-xs font-semibold text-slate-600">Brand/Merek<input v-model.trim="deviceForm.brand" maxlength="100" class="mt-1 w-full rounded-lg border-slate-300 text-sm" /><span v-if="deviceForm.errors.brand" class="text-red-600">{{ deviceForm.errors.brand }}</span></label>
+                            <label class="text-xs font-semibold text-slate-600">Model<input v-model.trim="deviceForm.model" maxlength="150" class="mt-1 w-full rounded-lg border-slate-300 text-sm" /><span v-if="deviceForm.errors.model" class="text-red-600">{{ deviceForm.errors.model }}</span></label>
+                            <label class="text-xs font-semibold text-slate-600">SN (Serial Number)<input v-model.trim="deviceForm.serial_number" maxlength="150" class="mt-1 w-full rounded-lg border-slate-300 text-sm" /><span v-if="deviceForm.errors.serial_number" class="text-red-600">{{ deviceForm.errors.serial_number }}</span></label>
+                            <label class="text-xs font-semibold text-slate-600">Lokasi<input v-model.trim="deviceForm.location" maxlength="255" class="mt-1 w-full rounded-lg border-slate-300 text-sm" /><span v-if="deviceForm.errors.location" class="text-red-600">{{ deviceForm.errors.location }}</span></label>
+                            <label class="text-xs font-semibold text-slate-600">Status manual<select v-model="deviceForm.status" class="mt-1 w-full rounded-lg border-slate-300 text-sm"><option>Aktif</option><option>Nonaktif</option></select><span v-if="deviceForm.errors.status" class="text-red-600">{{ deviceForm.errors.status }}</span></label>
+                            <label class="text-xs font-semibold text-slate-600 md:col-span-3">Keterangan<textarea v-model.trim="deviceForm.notes" rows="2" maxlength="2000" class="mt-1 w-full rounded-lg border-slate-300 text-sm"></textarea><span v-if="deviceForm.errors.notes" class="text-red-600">{{ deviceForm.errors.notes }}</span></label>
+                        </div>
+                        <div class="mt-3 flex gap-2"><button type="submit" :disabled="deviceForm.processing" class="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">Simpan</button><button type="button" @click="showDeviceForm = false" class="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-600">Batal</button></div>
+                    </form>
+                    <div class="overflow-x-auto"><table class="w-full text-left text-sm text-slate-600"><thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-5 py-3">Perangkat</th><th class="px-5 py-3">Brand/Merek</th><th class="px-5 py-3">Model</th><th class="px-5 py-3">SN</th><th class="px-5 py-3">Lokasi</th><th class="px-5 py-3">Status</th><th class="px-5 py-3">Keterangan</th><th v-if="user.role === 'admin' && isAdminViewingMitra" class="px-5 py-3">Aksi</th></tr></thead><tbody class="divide-y divide-slate-100"><tr v-for="device in devices" :key="device.id"><td class="px-5 py-3"><div class="font-semibold text-slate-800">{{ device.name }}</div><div class="text-xs text-slate-500">{{ device.type || '-' }}</div></td><td class="px-5 py-3">{{ device.brand || '-' }}</td><td class="px-5 py-3">{{ device.model || '-' }}</td><td class="px-5 py-3">{{ device.serial_number || '-' }}</td><td class="px-5 py-3">{{ device.location || '-' }}</td><td class="px-5 py-3"><span :class="device.status === 'Aktif' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'" class="rounded-full px-2 py-1 text-xs font-semibold">{{ device.status }}</span></td><td class="px-5 py-3 whitespace-pre-wrap">{{ device.notes || '-' }}</td><td v-if="user.role === 'admin' && isAdminViewingMitra" class="px-5 py-3 whitespace-nowrap"><button @click="openDeviceForm(device)" class="mr-2 text-xs font-semibold text-indigo-600">Edit</button><button @click="deleteDevice(device)" class="text-xs font-semibold text-red-600">Hapus</button></td></tr><tr v-if="!devices.length"><td :colspan="user.role === 'admin' && isAdminViewingMitra ? 8 : 7" class="px-5 py-8 text-center text-sm text-slate-500">Belum ada perangkat yang dicatat.</td></tr></tbody></table></div>
+                </section>
 
                 <!-- Profile Header (Foto + Nama) -->
                 <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden mb-6">

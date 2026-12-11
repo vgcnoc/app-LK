@@ -49,8 +49,4 @@ class User extends Authenticatable
         ];
     }
 
-    public function sales()
-    {
-        return $this->hasOne(Sales::class);
-    }
 }

@@ -47,7 +47,7 @@ const submit = () => {
                     </div>
                     <div>
                         <h1 class="text-xl font-bold tracking-tight leading-tight">VIRUZS</h1>
-                        <p class="text-[10px] tracking-widest text-purple-200 uppercase">ISP Billing System</p>
+                        <p class="text-[10px] tracking-widest text-purple-200 uppercase">Portal Kemitraan</p>
                     </div>
                 </div>
                 
@@ -64,11 +64,11 @@ const submit = () => {
             <!-- Content Area -->
             <div class="relative z-10 mt-16 flex-grow max-w-xl">
                 <h2 class="text-5xl font-bold leading-tight mb-6 tracking-tight drop-shadow-md">
-                    Kelola Bisnis<br/>Internet Anda<br/>Lebih Mudah
+                    Kelola Kemitraan<br/>Lebih Mudah
                 </h2>
                 
                 <p class="text-purple-100 text-base leading-relaxed mb-10 max-w-md">
-                    V-Billing membantu Anda mengelola pelanggan, tagihan, pembayaran, dan jaringan dalam satu sistem yang terintegrasi.
+                    Kelola data mitra, dokumen, perangkat, invoice, dan pembayaran dalam satu portal.
                 </p>
                 
                 <!-- Features List -->
@@ -79,8 +79,8 @@ const submit = () => {
                             <svg class="w-6 h-6 text-purple-300" fill="currentColor" viewBox="0 0 24 24"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
                         </div>
                         <div>
-                            <h4 class="font-semibold text-white text-base">Manajemen Pelanggan</h4>
-                            <p class="text-purple-200 text-xs sm:text-sm mt-0.5">Data pelanggan terpusat dan aman</p>
+                            <h4 class="font-semibold text-white text-base">Manajemen Mitra</h4>
+                            <p class="text-purple-200 text-xs sm:text-sm mt-0.5">Kelola profil dan perangkat kemitraan</p>
                         </div>
                     </div>
                     
@@ -90,8 +90,8 @@ const submit = () => {
                             <svg class="w-6 h-6 text-emerald-300" fill="currentColor" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg>
                         </div>
                         <div>
-                            <h4 class="font-semibold text-white text-base">Billing & Tagihan</h4>
-                            <p class="text-purple-200 text-xs sm:text-sm mt-0.5">Pembuatan tagihan otomatis</p>
+                            <h4 class="font-semibold text-white text-base">Invoice & Tagihan</h4>
+                            <p class="text-purple-200 text-xs sm:text-sm mt-0.5">Kelola tagihan dan invoice bulanan mitra</p>
                         </div>
                     </div>
                     
@@ -101,8 +101,8 @@ const submit = () => {
                             <svg class="w-6 h-6 text-amber-300" fill="currentColor" viewBox="0 0 24 24"><path d="M20 4H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V6c0-1.11-.89-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z"/></svg>
                         </div>
                         <div>
-                            <h4 class="font-semibold text-white text-base">Multi Metode Pembayaran</h4>
-                            <p class="text-purple-200 text-xs sm:text-sm mt-0.5">Mendukung berbagai payment gateway</p>
+                            <h4 class="font-semibold text-white text-base">Riwayat Pembayaran</h4>
+                            <p class="text-purple-200 text-xs sm:text-sm mt-0.5">Catat dan pantau pembayaran mitra</p>
                         </div>
                     </div>
                     
@@ -113,7 +113,7 @@ const submit = () => {
                         </div>
                         <div>
                             <h4 class="font-semibold text-white text-base">Laporan Lengkap</h4>
-                            <p class="text-purple-200 text-xs sm:text-sm mt-0.5">Pantau pertumbuhan bisnis secara real-time</p>
+                            <p class="text-purple-200 text-xs sm:text-sm mt-0.5">Lihat rekap invoice dan pembayaran</p>
                         </div>
                     </div>
                 </div>
@@ -306,11 +306,7 @@ const submit = () => {
                 <!-- Registration Link -->
                 <div class="mt-8 text-center space-y-2">
                     <p class="text-xs sm:text-sm text-slate-500 font-medium">
-                        Ingin bergabung sebagai Mitra/Sales? 
-                        <Link :href="route('register.affiliate')" class="font-bold text-purple-600 hover:text-purple-800 transition-colors underline-offset-2 hover:underline">Daftar Disini</Link>
-                    </p>
-                    <p class="text-xs sm:text-sm text-slate-500 font-medium">
-                        Atau bergabung sebagai Partner Kemitraan? 
+                        Ingin bergabung sebagai Partner Kemitraan?
                         <Link :href="route('register.kemitraan')" class="font-bold text-purple-600 hover:text-purple-800 transition-colors underline-offset-2 hover:underline">Daftar Kemitraan</Link>
                     </p>
                 </div>

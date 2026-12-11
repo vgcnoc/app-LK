@@ -1,5 +1,5 @@
 <script setup>
-import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
+import KemitraanLayout from '@/Layouts/KemitraanLayout.vue';
 import DeleteUserForm from './Partials/DeleteUserForm.vue';
 import UpdatePasswordForm from './Partials/UpdatePasswordForm.vue';
 import UpdateProfileInformationForm from './Partials/UpdateProfileInformationForm.vue';
@@ -27,7 +27,7 @@ const canManageUsers = authPermissions.includes('manajemen_pengguna');
 <template>
     <Head title="Profile" />
 
-    <AuthenticatedLayout>
+    <KemitraanLayout>
         <template #header>
             <h2 class="font-semibold text-xl text-gray-800 leading-tight">Pengaturan & Profil</h2>
         </template>
@@ -59,6 +59,6 @@ const canManageUsers = authPermissions.includes('manajemen_pengguna');
                 </div>
             </div>
         </div>
-    </AuthenticatedLayout>
+    </KemitraanLayout>
 </template>
 
